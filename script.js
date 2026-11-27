@@ -1,285 +1,38 @@
-// ===== SUPABASE CONNECTION =====
-const SUPABASE_URL = "https://gcgedwwizyhcrclwusty.supabase.co";
-const SUPABASE_KEY = "sb_publishable_5u-aTW63vTipZGlXT6nIGw_9IwnaDp3";
+/* SmartStock demo app. Fill SUPABASE_URL and SUPABASE_ANON_KEY from Supabase Project Settings > API. */
+const SUPABASE_URL = 'PASTE_PROJECT_URL_HERE';
+const SUPABASE_ANON_KEY = 'PASTE_PUBLISHABLE_OR_ANON_KEY_HERE';
+const sb = (window.supabase && SUPABASE_URL.startsWith('https://') && !SUPABASE_URL.includes('PASTE_') && !SUPABASE_ANON_KEY.includes('PASTE_'))
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-
-// ===== SAMPLE INVENTORY =====
-const initialInventory = [
- {name:"Rice",category:"Grains",qty:18,unit:"kg",reorder:15,cost:50,expiry:"2026-12-18"},
- {name:"Tomatoes",category:"Vegetables",qty:4,unit:"kg",reorder:8,cost:30,expiry:"2026-11-24"},
- {name:"Cooking oil",category:"Oils",qty:12,unit:"L",reorder:10,cost:150,expiry:"2027-01-12"},
- {name:"Paneer",category:"Dairy",qty:2.5,unit:"kg",reorder:5,cost:320,expiry:"2026-11-23"},
- {name:"Potatoes",category:"Vegetables",qty:26,unit:"kg",reorder:12,cost:28,expiry:"2026-12-05"},
- {name:"Wheat flour",category:"Grains",qty:22,unit:"kg",reorder:10,cost:42,expiry:"2027-01-10"}
-];
-
-let inventory = [];
-let wasteTotal = 0;
-
-const $ = s => document.querySelector(s);
-const $$ = s => [...document.querySelectorAll(s)];
-
-function toast(message){
- const t=$("#toast");
- t.textContent=message;
- t.classList.add("show");
- clearTimeout(window.toastTimer);
- window.toastTimer=setTimeout(()=>t.classList.remove("show"),2600);
-}
-
-function statusFor(item){
- return item.qty<=item.reorder?"Low stock":"Healthy";
-}
-
-function escapeHtml(s){
- return String(s).replace(/[&<>"']/g,c=>({
-  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
- }[c]));
-}
-
-function fromDB(row){
- return {
-  id:row.id,
-  name:row.item_name,
-  category:row.category||"",
-  qty:Number(row.quantity||0),
-  unit:row.unit||"",
-  reorder:Number(row.minimum_stock||0),
-  cost:Number(row.unit_price||0),
-  expiry:row.expiry_date||"Not set"
- };
-}
-
-function toDB(item){
- return {
-  item_name:item.name,
-  category:item.category,
-  quantity:item.qty,
-  unit:item.unit,
-  minimum_stock:item.reorder,
-  unit_price:item.cost,
-  expiry_date:item.expiry==="Not set"||!item.expiry?null:item.expiry
- };
-}
-
-// ===== LOAD DATABASE INVENTORY =====
-async function loadInventory(){
- const {data,error}=await sb
-  .from("inventory")
-  .select("*")
-  .order("created_at",{ascending:true});
-
- if(error) throw error;
-
- if(data.length===0){
-  const {data:inserted,error:insertError}=await sb
-   .from("inventory")
-   .insert(initialInventory.map(toDB))
-   .select();
-
-  if(insertError) throw insertError;
-  inventory=(inserted||[]).map(fromDB);
- }else{
-  inventory=data.map(fromDB);
- }
-
- renderInventory();
-}
-
-// ===== SHOW INVENTORY =====
-function renderInventory(){
- const query=($("#inventorySearch")?.value||"").toLowerCase();
- const category=$("#categoryFilter")?.value||"all";
-
- const rows=inventory.filter(x=>
-  x.name.toLowerCase().includes(query)&&
-  (category==="all"||x.category===category)
- );
-
- $("#inventoryRows").innerHTML=rows.map(x=>`
-  <tr>
-   <td><b>${escapeHtml(x.name)}</b></td>
-   <td>${escapeHtml(x.category)}</td>
-   <td>${x.qty} ${escapeHtml(x.unit)}</td>
-   <td>${x.reorder} ${escapeHtml(x.unit)}</td>
-   <td>₹${Number(x.cost).toLocaleString("en-IN")}</td>
-   <td>${escapeHtml(x.expiry||"—")}</td>
-   <td><span class="status ${x.qty<=x.reorder?"danger":"success"}">${statusFor(x)}</span></td>
-   <td><button class="approve-btn" data-adjust="${escapeHtml(String(x.id))}">＋ Stock</button></td>
-  </tr>
- `).join("")||'<tr><td colspan="8">No matching ingredients found.</td></tr>';
-
- const low=inventory.filter(x=>x.qty<=x.reorder).length;
- $("#inventoryCount").textContent=low;
- $("#lowMetric").textContent=low;
- $("#ingredientMetric").textContent=inventory.length;
- renderStockOverview();
-}
-
-function renderStockOverview(){
- const items=inventory.slice(0,4);
-
- $("#stockOverview").innerHTML=items.map(x=>{
-  const pct=Math.min(100,x.qty/Math.max(x.reorder*2,1)*100);
-  return `<div>
-   <div class="stock-item-head">
-    <b>${escapeHtml(x.name)}</b>
-    <span>${x.qty} ${escapeHtml(x.unit)} in stock</span>
-   </div>
-   <div class="progress">
-    <i class="${x.qty<=x.reorder?"low":x.qty>=x.reorder*1.5?"good":""}" style="width:${pct}%"></i>
-   </div>
-   <div class="stock-meta">
-    <span>Reorder level: ${x.reorder} ${escapeHtml(x.unit)}</span>
-    <span>${x.qty<=x.reorder?"Reorder needed":"On track"}</span>
-   </div>
-  </div>`;
- }).join("");
-}
-
-// ===== NAVIGATION =====
-function showView(name){
- $$(".page").forEach(p=>p.classList.toggle("active",p.id==="view-"+name));
- $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===name));
- $("#crumb").textContent=({
-  overview:"Overview",inventory:"Inventory",forecast:"Demand forecast",
-  orders:"Purchase orders",suppliers:"Suppliers",waste:"Waste log"
- })[name];
- $("#sidebar").classList.remove("open");
- window.scrollTo({top:0,behavior:"smooth"});
-}
-
-$$(".nav-link").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.view)));
-$$("[data-go]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.go)));
-$("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
-$("#inventorySearch").addEventListener("input",renderInventory);
-$("#categoryFilter").addEventListener("change",renderInventory);
-
-// ===== ADD STOCK AND SAVE =====
-$("#inventoryRows").addEventListener("click",async e=>{
- const id=e.target.dataset.adjust;
- if(!id)return;
-
- const item=inventory.find(x=>String(x.id)===String(id));
- if(!item)return;
-
- const amount=Number(prompt(`How much ${item.unit} should be added to ${item.name}?`,"5"));
- if(!Number.isFinite(amount)||amount<=0)return;
-
- const newQty=+(item.qty+amount).toFixed(2);
-
- const {error}=await sb
-  .from("inventory")
-  .update({quantity:newQty})
-  .eq("id",item.id);
-
- if(error){
-  toast("Update failed: "+error.message);
-  return;
- }
-
- item.qty=newQty;
- renderInventory();
- toast(`${item.name} stock updated and saved!`);
-});
-
-// ===== ADD INGREDIENT AND SAVE =====
-const itemDialog=$("#itemDialog");
-$("#addIngredientBtn").addEventListener("click",()=>itemDialog.showModal());
-
-$("#itemForm").addEventListener("submit",async e=>{
- e.preventDefault();
-
- const newItem={
-  name:$("#itemName").value.trim(),
-  category:$("#itemCategory").value,
-  unit:$("#itemUnit").value.trim(),
-  qty:Number($("#itemQty").value),
-  reorder:Number($("#itemReorder").value),
-  cost:Number($("#itemCost").value),
-  expiry:"Not set"
- };
-
- const {data,error}=await sb
-  .from("inventory")
-  .insert(toDB(newItem))
-  .select()
-  .single();
-
- if(error){
-  toast("Save failed: "+error.message);
-  return;
- }
-
- inventory.push(fromDB(data));
- itemDialog.close();
- e.target.reset();
- renderInventory();
- toast("Ingredient saved to database!");
-});
-
-// ===== WASTE LOG =====
-const wasteDialog=$("#wasteDialog");
-$("#logWasteBtn").addEventListener("click",()=>wasteDialog.showModal());
-
-$("#wasteForm").addEventListener("submit",async e=>{
- e.preventDefault();
-
- const name=$("#wasteIngredient").value.trim();
- const qty=Number($("#wasteQty").value);
- const reason=$("#wasteReason").value;
-
- const {error}=await sb
-  .from("waste_logs")
-  .insert({item_name:name,quantity:qty,reason});
-
- if(error){
-  toast("Waste save failed: "+error.message);
-  return;
- }
-
- const tr=document.createElement("tr");
- tr.innerHTML=`<td>${new Date().toLocaleDateString("en-IN")}</td>
- <td>${escapeHtml(name)}</td>
- <td>${qty} kg</td>
- <td>${escapeHtml(reason)}</td>
- <td>Admin Demo</td>`;
-
- $("#wasteRows").prepend(tr);
- wasteTotal+=qty;
- $("#wasteTotal").textContent=wasteTotal.toFixed(1)+" kg";
- wasteDialog.close();
- e.target.reset();
- toast("Waste entry saved!");
-});
-
-// ===== DEMO PURCHASE ORDERS =====
-$("#orderRows").addEventListener("click",e=>{
- if(!e.target.classList.contains("approve-btn"))return;
- e.target.classList.add("approved");
- e.target.textContent="Approved ✓";
- e.target.disabled=true;
- const n=Math.max(0,Number($("#pendingOrders").textContent)-1);
- $("#pendingOrders").textContent=n;
- toast("Purchase order approved in demo mode.");
-});
-
-$("#newOrderBtn").addEventListener("click",()=>{
- toast("New order workflow is a prototype placeholder.");
-});
-
-$$(".supplier-select").forEach(b=>
- b.addEventListener("click",()=>toast("Supplier profile preview — sample data only."))
-);
-
-// ===== START WEBSITE =====
-(async()=>{
- try{
-  await loadInventory();
-  toast("SmartStock database connected!");
- }catch(error){
-  console.error(error);
-  toast("Database connection failed. Check settings.");
- }
-})();
+const $ = (id)=>document.getElementById(id);
+let mode='login', inventory=[], movements=[], currentUser=null;
+const money = n => '₹'+Number(n||0).toLocaleString('en-IN',{maximumFractionDigits:2});
+const esc = s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2600)}
+function setAuthMsg(msg){$('authMessage').textContent=msg}
+function setMode(m){mode=m;$('loginTab').classList.toggle('active',m==='login');$('signupTab').classList.toggle('active',m==='signup');$('authSubmit').textContent=m==='login'?'Login':'Create account';setAuthMsg('')}
+$('loginTab').onclick=()=>setMode('login');$('signupTab').onclick=()=>setMode('signup');
+$('authForm').addEventListener('submit',async e=>{e.preventDefault();if(!sb){setAuthMsg('Setup needed: add Supabase Project URL and Publishable/Anon key in script.js first.');return}const email=$('email').value.trim(),password=$('password').value; $('authSubmit').disabled=true;try{let result=mode==='login'?await sb.auth.signInWithPassword({email,password}):await sb.auth.signUp({email,password});if(result.error)throw result.error;if(mode==='signup'&&!result.data.session){setAuthMsg('Account created. Check your email to confirm, then login.');return}if(result.data.session)await showApp(result.data.session.user)}catch(err){setAuthMsg(err.message||'Authentication failed')}finally{$('authSubmit').disabled=false}});
+async function showApp(user){currentUser=user;$('authView').classList.add('hidden');$('appView').classList.remove('hidden');$('userEmail').textContent=user.email;await loadData()}
+async function signOut(){await sb.auth.signOut();currentUser=null;$('appView').classList.add('hidden');$('authView').classList.remove('hidden');setMode('login')}
+$('logoutBtn').onclick=signOut;
+async function loadData(){const [i,m]=await Promise.all([sb.from('inventory').select('*').order('item_name'),sb.from('stock_movements').select('*').order('created_at',{ascending:false}).limit(100)]);if(i.error){toast('Inventory loading failed: '+i.error.message);return}if(m.error){toast('History loading failed: '+m.error.message);return}inventory=i.data||[];movements=m.data||[];renderAll()}
+function status(item){let q=Number(item.quantity||0),min=Number(item.minimum_stock||0);return q<=0?'out':q<=min?'low':'good'}
+function badge(item){let s=status(item);return `<span class="badge ${s}">${s==='out'?'OUT OF STOCK':s==='low'?'LOW STOCK':'IN STOCK'}</span>`}
+function table(items,opts={}){if(!items.length)return '<div class="empty">No ingredients yet. Add your first ingredient.</div>';return `<table><thead><tr><th>Ingredient</th><th>Category</th><th>Quantity</th><th>Minimum</th><th>Status</th>${opts.actions?'<th>Actions</th>':''}</tr></thead><tbody>${items.map(x=>`<tr><td><strong>${esc(x.item_name)}</strong></td><td>${esc(x.category||'—')}</td><td>${Number(x.quantity||0)} ${esc(x.unit||'')}</td><td>${Number(x.minimum_stock||0)} ${esc(x.unit||'')}</td><td>${badge(x)}</td>${opts.actions?`<td><div class="actions"><button class="small-btn" onclick="editItem('${x.id}')">Edit</button><button class="small-btn" onclick="adjustItem('${x.id}')">Update</button><button class="small-btn danger" onclick="deleteItem('${x.id}')">Delete</button></div></td>`:''}</tr>`).join('')}</tbody></table>`}
+function renderAll(){let lows=inventory.filter(x=>status(x)==='low'),outs=inventory.filter(x=>status(x)==='out');$('totalItems').textContent=inventory.length;$('lowCount').textContent=lows.length;$('outCount').textContent=outs.length;$('stockValue').textContent=money(inventory.reduce((s,x)=>s+Number(x.quantity||0)*Number(x.unit_cost||0),0));$('dashboardTable').innerHTML=table(inventory.slice(0,8));$('inventoryTable').innerHTML=table(filtered(),{actions:true});$('reportCount').textContent=inventory.length;$('wasteTotal').textContent=movements.filter(x=>x.action==='waste').reduce((s,x)=>s+Number(x.quantity||0),0).toLocaleString();$('reportTable').innerHTML=table(inventory);renderHistory();renderAlerts()}
+function filtered(){const q=$('search').value.trim().toLowerCase();return inventory.filter(x=>!q||[x.item_name,x.category].join(' ').toLowerCase().includes(q))}
+$('search').addEventListener('input',()=> $('inventoryTable').innerHTML=table(filtered(),{actions:true}));
+function renderAlerts(){let alerts=[];inventory.filter(x=>status(x)==='out').forEach(x=>alerts.push(`<div class="alert red"><strong>Out of stock:</strong> ${esc(x.item_name)} — please replenish.</div>`));inventory.filter(x=>status(x)==='low').forEach(x=>alerts.push(`<div class="alert"><strong>Low stock:</strong> ${esc(x.item_name)} — ${Number(x.quantity)} ${esc(x.unit)} remaining (minimum ${Number(x.minimum_stock)}).</div>`));$('alerts').innerHTML=alerts.join('')}
+function renderHistory(){if(!movements.length){$('historyTable').innerHTML='<div class="empty">No stock activity recorded yet.</div>';return}$('historyTable').innerHTML=`<table><thead><tr><th>Date</th><th>Ingredient</th><th>Action</th><th>Qty</th><th>Note</th></tr></thead><tbody>${movements.map(m=>{let item=inventory.find(i=>i.id===m.inventory_id);return `<tr><td>${new Date(m.created_at).toLocaleString()}</td><td>${esc(item?.item_name||'Ingredient')}</td><td>${esc(m.action)}</td><td>${Number(m.quantity)} ${esc(m.unit||'')}</td><td>${esc(m.note||'—')}</td></tr>`}).join('')}</tbody></table>`}
+function go(page){document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$(page+'Page').classList.remove('hidden');document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===page));$('pageTitle').textContent=page.charAt(0).toUpperCase()+page.slice(1);$('addItemBtn').classList.toggle('hidden',page!=='inventory')}
+document.querySelectorAll('.nav').forEach(n=>n.onclick=()=>go(n.dataset.page));document.querySelectorAll('[data-go]').forEach(n=>n.onclick=()=>go(n.dataset.go));
+$('addItemBtn').onclick=()=>openItem();$('closeDialog').onclick=()=> $('itemDialog').close();$('closeAdjust').onclick=()=> $('adjustDialog').close();
+function openItem(x){$('itemForm').reset();$('itemId').value=x?.id||'';$('dialogTitle').textContent=x?'Edit ingredient':'Add ingredient';$('itemName').value=x?.item_name||'';$('itemCategory').value=x?.category||'';$('itemQuantity').value=x?.quantity??0;$('itemUnit').value=x?.unit||'';$('itemMin').value=x?.minimum_stock??5;$('itemCost').value=x?.unit_cost??0;$('formMessage').textContent='';$('itemDialog').showModal()}
+window.editItem=id=>{let x=inventory.find(i=>i.id===id);if(x)openItem(x)};
+$('itemForm').addEventListener('submit',async e=>{e.preventDefault();let id=$('itemId').value;let payload={item_name:$('itemName').value.trim(),category:$('itemCategory').value.trim(),quantity:Number($('itemQuantity').value),unit:$('itemUnit').value.trim(),minimum_stock:Number($('itemMin').value),unit_cost:Number($('itemCost').value)};try{let r=id?await sb.from('inventory').update(payload).eq('id',id).select().single():await sb.from('inventory').insert({...payload,owner_id:currentUser.id}).select().single();if(r.error)throw r.error;if(!id&&payload.quantity>0)await addMovement(r.data.id,'initial',payload.quantity,payload.unit,'Initial quantity');$('itemDialog').close();await loadData();toast(id?'Ingredient updated':'Ingredient added')}catch(err){$('formMessage').textContent=err.message}});
+window.deleteItem=async id=>{let x=inventory.find(i=>i.id===id);if(!x||!confirm(`Delete ${x.item_name}?`))return;let r=await sb.from('inventory').delete().eq('id',id);if(r.error)toast(r.error.message);else{await loadData();toast('Ingredient deleted')}};
+window.adjustItem=id=>{let x=inventory.find(i=>i.id===id);if(!x)return;$('adjustId').value=id;$('adjustItemName').textContent=`${x.item_name} · current ${x.quantity} ${x.unit}`;$('adjustForm').reset();$('adjustId').value=id;$('adjustDialog').showModal()};
+async function addMovement(inventoryId,action,quantity,unit,note){const r=await sb.from('stock_movements').insert({inventory_id:inventoryId,owner_id:currentUser.id,action,quantity,unit,note});if(r.error)throw r.error;if(action==='waste'){const w=await sb.from('waste_records').insert({inventory_id:inventoryId,owner_id:currentUser.id,quantity,unit,reason:note||'Waste recorded'});if(w.error)throw w.error}}
+$('adjustForm').addEventListener('submit',async e=>{e.preventDefault();let id=$('adjustId').value,x=inventory.find(i=>i.id===id),qty=Number($('adjustQty').value),action=$('adjustAction').value;if(!x)return;if(action!=='add'&&qty>Number(x.quantity)){ $('adjustMessage').textContent='Quantity cannot be greater than current stock.';return}let newQty=action==='add'?Number(x.quantity)+qty:Number(x.quantity)-qty;try{let u=await sb.from('inventory').update({quantity:newQty}).eq('id',id);if(u.error)throw u.error;await addMovement(id,action,qty,x.unit,$('adjustNote').value.trim());$('adjustDialog').close();await loadData();toast('Stock quantity updated')}catch(err){$('adjustMessage').textContent=err.message}});
+(async()=>{if(!sb){setAuthMsg('Configure Supabase settings in script.js before using.');return}const {data}=await sb.auth.getSession();if(data.session)await showApp(data.session.user);sb.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){$('appView').classList.add('hidden');$('authView').classList.remove('hidden')}else if(session&&!currentUser)showApp(session.user)})})();
