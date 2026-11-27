@@ -1,6 +1,6 @@
 /* SmartStock demo app. Fill SUPABASE_URL and SUPABASE_ANON_KEY from Supabase Project Settings > API. */
-const SUPABASE_URL = 'sb_publishable_5u-aTW63vTipZGlXT6nIGw_9IwnaDp3';
-const SUPABASE_ANON_KEY = 'PASTE_PUBLISHABLE_OR_ANON_KEY_HERE';
+const SUPABASE_URL = 'https://gcgedwwizyhcrclwusty.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_5u-aTW63vTipZGlXT6nIGw_9IwnaDp3';
 const sb = (window.supabase && SUPABASE_URL.startsWith('https://') && !SUPABASE_URL.includes('PASTE_') && !SUPABASE_ANON_KEY.includes('PASTE_'))
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
